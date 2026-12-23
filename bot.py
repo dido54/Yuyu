@@ -627,7 +627,7 @@ class SubMW(BaseMiddleware):
         event_text = getattr(event, "text", None)
         callback_data = event.data if isinstance(event, CallbackQuery) else ""
         vip_flow = (
-            callback_data.startswith(("vip:", "vipmonths:", "wallet:", "payapprove:", "payreject:", "payopen:"))
+            callback_data.startswith(("vip:", "vipmonths:", "vipmethod:", "wallet:", "payapprove:", "payreject:", "payopen:"))
             or callback_data == "vip_check"
         )
         vip_state = (current_state or "").startswith("PaymentReceipt:")
@@ -697,6 +697,8 @@ class VipPriceSet(StatesGroup):
     wait = State()
 class VipMonths(StatesGroup):
     count = State()
+class VipPurchase(StatesGroup):
+    method = State()
 class PaymentReceipt(StatesGroup):
     amount = State()
     receipt = State()
@@ -902,6 +904,14 @@ def vip_tariffs_kb():
     return b.as_markup()
 
 
+def vip_payment_method_kb():
+    b = InlineKeyboardBuilder()
+    b.button(text="💰 Hisobdan olish", callback_data="vipmethod:wallet")
+    b.button(text="💳 To'lov qilish", callback_data="vipmethod:card")
+    b.adjust(1)
+    return b.as_markup()
+
+
 async def vip_channels_missing(uid):
     missing = []
     for channel in await fetch("SELECT * FROM channels WHERE kind='vip'"):
@@ -989,8 +999,30 @@ async def vip_month_choice(c: CallbackQuery, state: FSMContext):
     if price <= 0:
         return await c.answer("Admin hali VIP narxini sozlamagan.", show_alert=True)
 
-    purchased, balance, expiry = await purchase_vip_from_wallet(c.from_user.id, months, price)
-    if purchased:
+    await state.update_data(pay_months=months, pay_amount=price)
+    await state.set_state(VipPurchase.method)
+    await c.answer()
+    await c.message.answer(
+        f"💎 Tanlangan tarif: <b>{months} oy</b>\nNarxi: <b>{price:,} so'm</b>\n\n"
+        "To'lov usulini tanlang:",
+        reply_markup=vip_payment_method_kb())
+
+
+@r_user.callback_query(VipPurchase.method, F.data.startswith("vipmethod:"))
+async def vip_payment_method(c: CallbackQuery, state: FSMContext):
+    method = c.data.split(":")[1]
+    data = await state.get_data()
+    months, price = int(data.get("pay_months", 0)), int(data.get("pay_amount", 0))
+    if months not in (1, 3, 6, 12) or price <= 0:
+        await state.clear()
+        return await c.answer("VIP xarid ma'lumoti topilmadi. Qaytadan boshlang.", show_alert=True)
+
+    if method == "wallet":
+        purchased, balance, expiry = await purchase_vip_from_wallet(c.from_user.id, months, price)
+        if not purchased:
+            return await c.answer(
+                f"Balansingizda {balance:,} so'm bor, VIP uchun {price:,} so'm kerak.",
+                show_alert=True)
         await state.clear()
         await c.answer("VIP hisobingizdan to'landi.", show_alert=True)
         await c.message.answer(
@@ -999,13 +1031,11 @@ async def vip_month_choice(c: CallbackQuery, state: FSMContext):
             f"Amal qilish muddati: <b>{datetime.fromtimestamp(expiry, TZ).strftime('%d.%m.%Y %H:%M')}</b>")
         return
 
+    if method != "card":
+        return await c.answer("To'lov usuli topilmadi.", show_alert=True)
     card = (await get_setting("payment_card", "")).strip()
     if not card:
-        return await c.answer(
-            f"Balansingizda {balance:,} so'm bor. "
-            f"VIP uchun {price:,} so'm kerak. Admin to'lov kartasini sozlamagan.",
-            show_alert=True)
-    await state.update_data(pay_months=months, pay_amount=price)
+        return await c.answer("Admin hali to'lov kartasini sozlamagan.", show_alert=True)
     await state.set_state(PaymentReceipt.receipt)
     await c.answer()
     await c.message.answer(
