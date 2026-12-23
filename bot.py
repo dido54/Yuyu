@@ -818,6 +818,39 @@ async def vip_expiry(uid):
     return float(row["expires_at"]) if row else 0.0
 
 
+async def purchase_vip_from_wallet(uid, months, price):
+    """Deduct the VIP price and extend the VIP period in one transaction."""
+    try:
+        await db.execute("BEGIN IMMEDIATE")
+        balance_row = await one("SELECT balance FROM wallets WHERE user_id=?", (uid,))
+        balance = int(balance_row["balance"]) if balance_row else 0
+        if balance < price:
+            await db.rollback()
+            return False, balance, 0.0
+
+        expiry_row = await one("SELECT expires_at FROM vip_members WHERE user_id=?", (uid,))
+        now = time.time()
+        old_expiry = float(expiry_row["expires_at"]) if expiry_row else 0.0
+        expiry = max(now, old_expiry) + months * 30 * 86400
+
+        cur = await db.execute(
+            "UPDATE wallets SET balance=balance-? WHERE user_id=? AND balance>=?",
+            (price, uid, price))
+        if cur.rowcount != 1:
+            await db.rollback()
+            return False, balance, 0.0
+        await db.execute(
+            "INSERT INTO vip_members(user_id,expires_at) VALUES(?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET expires_at=excluded.expires_at",
+            (uid, expiry))
+        await db.commit()
+        return True, balance - price, expiry
+    except Exception:
+        await db.rollback()
+        logging.exception("Wallet VIP purchase failed for user %s", uid)
+        return False, await wallet_balance(uid), 0.0
+
+
 @r_menu.message(F.text == B_RANDOM_USER)
 async def random_anime_menu(m: Message, state: FSMContext):
     await state.clear()
@@ -953,9 +986,25 @@ async def vip_month_choice(c: CallbackQuery, state: FSMContext):
     if months not in (1, 3, 6, 12):
         return await c.answer("Tarif topilmadi.", show_alert=True)
     price = max(0, int(await get_setting("vip_price", "10000") or "10000")) * months
+    if price <= 0:
+        return await c.answer("Admin hali VIP narxini sozlamagan.", show_alert=True)
+
+    purchased, balance, expiry = await purchase_vip_from_wallet(c.from_user.id, months, price)
+    if purchased:
+        await state.clear()
+        await c.answer("VIP hisobingizdan to'landi.", show_alert=True)
+        await c.message.answer(
+            f"✅ <b>VIP faollashtirildi</b>\nTarif: <b>{months} oy</b>\n"
+            f"To'lov: <b>{price:,} so'm</b>\nQolgan balans: <b>{balance:,} so'm</b>\n"
+            f"Amal qilish muddati: <b>{datetime.fromtimestamp(expiry, TZ).strftime('%d.%m.%Y %H:%M')}</b>")
+        return
+
     card = (await get_setting("payment_card", "")).strip()
-    if price <= 0 or not card:
-        return await c.answer("Admin hali VIP narxi yoki karta ma'lumotini sozlamagan.", show_alert=True)
+    if not card:
+        return await c.answer(
+            f"Balansingizda {balance:,} so'm bor. "
+            f"VIP uchun {price:,} so'm kerak. Admin to'lov kartasini sozlamagan.",
+            show_alert=True)
     await state.update_data(pay_months=months, pay_amount=price)
     await state.set_state(PaymentReceipt.receipt)
     await c.answer()

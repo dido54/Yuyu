@@ -48,6 +48,9 @@ Bir xil `bot.py` ikkala botda ham ishlatiladi.
 ## Tasodifiy post
 Admin panel → `🎲 Kunlik tasodifiy post`: 4, 8, 12, 16 yoki 20 ta anime/kun. Har bir post uchun 09:00–22:59 oralig'ida alohida, takrorlanmaydigan vaqt tanlanadi.
 
+## VIP xarid qilish
+VIP tarifini tanlaganda, foydalanuvchi balansida tarif narxi yetarli bo'lsa, pul avtomatik yechilib VIP muddati davom ettiriladi. Balans yetmasa, bot karta ma'lumotini ko'rsatib chek yuklash orqali to'lovni kutadi.
+
 ## MongoDB (ma'lumotlar Render'da yo'qolmasligi uchun)
 Bot bazasini (`bot.db`) MongoDB Atlas'da saqlab turadi:
 - ishga tushganda oxirgi nusxa Mongo'dan yuklanadi;
