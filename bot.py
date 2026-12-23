@@ -59,6 +59,7 @@ A_STICK, A_CAST, A_ADMINS = "🎭 Stikerlar", "📨 Xabar yuborish", "👮 Admin
 A_STATS, A_BACK = "📊 Statistika", "⬅️ Asosiy menyu"
 A_EDIT, A_BACKUP, A_RESTORE, A_RANDOM = "✏️ Anime tahrirlash", "📦 Backup yaratish", "♻️ Backup tiklash", "🎲 Kunlik tasodifiy post"
 A_MEDIA = "🔁 Media ko'chirish"
+A_PREM, A_PROMO, B_PROMO = "🌟 Premyera post", "🎁 Promo kodlar", "🎁 Promo kod"
 # Guruh tugmalari: bosilganda ichki menyu ochiladi
 A_ANIME, A_POSTS, A_PANEL = "🎬 Anime", "📮 Postlar", "⬅️ Admin panel"
 YEAR_UNKNOWN, LANG_UZ = "????", "O'zbek tili"
@@ -70,11 +71,11 @@ DESC_PRESETS = [
     "❤️ Hissiyotga boy, o'ylantiradigan va yuragingizga yetib boradigan hikoya. Qismlarni o'tkazib yubormang!",
 ]
 CANCEL, DONE = "❌ Bekor qilish", "✅ Tugatish"
-USER_BTNS = [B_CODE, B_ALL, B_SEARCH, B_FAV, B_RANDOM_USER, B_VIP, B_PROFILE_SPONSOR]
-ADMIN_BTNS = [A_ANIME, A_POSTS, A_CHANNELS, A_PAYMENTS, A_STATS, A_TOOLS, A_SETTINGS, A_BACK]
+USER_BTNS = [B_CODE, B_ALL, B_SEARCH, B_FAV, B_RANDOM_USER, B_VIP, B_PROMO, B_PROFILE_SPONSOR]
+ADMIN_BTNS = [A_ANIME, A_POSTS, A_CHANNELS, A_PAYMENTS, A_PROMO, A_STATS, A_TOOLS, A_SETTINGS, A_BACK]
 SETTINGS_BTNS = [A_SPONSOR_SET, A_VIP_PRICE, A_CARD, A_CREDIT, A_PANEL]
 ANIME_BTNS = [A_ADD, A_EP, A_EDIT, A_DEL, A_PANEL]
-POSTS_BTNS = [A_SCH, A_RANDOM, A_POST, A_PANEL]
+POSTS_BTNS = [A_PREM, A_SCH, A_RANDOM, A_POST, A_PANEL]
 CHANNEL_BTNS = [A_FORCE, A_POSTCH, A_VIPCH, A_PANEL]
 TOOLS_BTNS = [A_STICK, A_CAST, A_ADMINS, A_BACKUP, A_RESTORE, A_MEDIA, A_PANEL]
 
@@ -89,7 +90,7 @@ def main_kb(admin=False):
         b.button(text=t)
     if admin:
         b.button(text=B_ADMIN)
-    b.adjust(2, 2, 2, 1)
+    b.adjust(2, 2, 2, 2, 1)
     return b.as_markup(resize_keyboard=True)
 
 
@@ -114,7 +115,7 @@ def section_kb(state_name):
     grp = (state_name or "").split(":")[0]
     if grp in ("AddAnime", "AddEp", "DelAnime", "EditAnime"):
         return admin_anime_kb()
-    if grp in ("PostNow", "Sch"):
+    if grp in ("PostNow", "Sch", "Premiere"):
         return admin_posts_kb()
     if grp in ("SponsorSet", "VipPriceSet", "WalletCredit", "CardSet"):
         return admin_settings_kb()
@@ -127,7 +128,7 @@ def admin_posts_kb():
     b = ReplyKeyboardBuilder()
     for t in POSTS_BTNS:
         b.button(text=t)
-    b.adjust(2, 1, 1)
+    b.adjust(1, 2, 1, 1)
     return b.as_markup(resize_keyboard=True)
 
 
@@ -196,6 +197,9 @@ async def init_db():
         PRIMARY KEY(user_id, chat_id));
     CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS wallets(user_id INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, kind TEXT, value INTEGER,
+        max_uses INTEGER, created REAL);
+    CREATE TABLE IF NOT EXISTS promo_uses(code TEXT, user_id INTEGER, PRIMARY KEY(code, user_id));
     CREATE TABLE IF NOT EXISTS vip_members(user_id INTEGER PRIMARY KEY, expires_at REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS payments(
         id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
@@ -414,8 +418,10 @@ async def rand_sticker(chat_id):
 
 def caption(a, eps):
     desc = (a["description"] or "")[:550]
-    return (f"🎬 <b>{e(a['title'])}</b>\n\n🆔 Kod: <code>{a['id']}</code>\n"
-            f"🎭 Janr: {e(a['genre'])}\n📅 Yil: {e(a['year'])}\n🌐 Til: {e(a['language'])}\n🎞 Qismlar: {eps}\n👁 Ko'rishlar: {a['views']}\n\n{e(desc)}")
+    return (f"🎬 <b>{e(a['title'])}</b>\n━━━━━━━━━━━━━━\n"
+            f"🎭 Janr: {e(a['genre'])}\n📅 Yil: {e(a['year'])}\n🌐 Til: {e(a['language'])}\n"
+            f"🎞 Qismlar: <b>{eps}</b>\n👁 Ko'rishlar: {a['views']}\n🆔 Kod: <code>{a['id']}</code>\n"
+            f"━━━━━━━━━━━━━━\n<blockquote>{e(desc)}</blockquote>")
 
 
 async def anime_kb(aid, uid, page=0):
@@ -769,7 +775,7 @@ async def cancel(m: Message, state: FSMContext):
     if m.text == A_BACK or not adm:
         await m.answer("🏠 Asosiy menyu", reply_markup=main_kb(adm))
     elif m.text == A_PANEL:
-        await m.answer("🛠 Admin panel", reply_markup=admin_kb())
+        await m.answer("🛠 <b>Admin panel</b>\n━━━━━━━━━━━━━━\nBo'limni tanlang 👇", reply_markup=admin_kb())
     else:
         await m.answer("✅ Bajarildi." if m.text == DONE else "❌ Bekor qilindi.",
                        reply_markup=section_kb(prev_state))
@@ -847,7 +853,7 @@ async def profile_menu(m: Message, state: FSMContext):
     kb.button(text="💰 Hisobni to'ldirish", callback_data="wallet:topup")
     kb.adjust(1)
     await m.answer(
-        f"👤 <b>Profil</b>\n\n🆔 ID: <code>{uid}</code>\n"
+        f"👤 <b>Profil</b>\n━━━━━━━━━━━━━━\n🆔 ID: <code>{uid}</code>\n"
         f"⭐ Sevimli animelar: <b>{favs}</b> ta\n"
         f"💰 Balans: <b>{balance:,}</b> so'm\n"
         f"💎 VIP: <b>{e(vip_text)}</b>\n"
@@ -1226,13 +1232,13 @@ async def wallet_credit_amount(m: Message, state: FSMContext):
 @r_menu.message(F.text.in_({B_ADMIN}), IsAdmin())
 async def b_admin(m: Message, state: FSMContext):
     await state.clear()
-    await m.answer("🛠 Admin panel", reply_markup=admin_kb())
+    await m.answer("🛠 <b>Admin panel</b>\n━━━━━━━━━━━━━━\nBo'limni tanlang 👇", reply_markup=admin_kb())
 
 
 @r_menu.message(F.text == A_PANEL, IsAdmin())
 async def a_panel(m: Message, state: FSMContext):
     await state.clear()
-    await m.answer("🛠 Admin panel", reply_markup=admin_kb())
+    await m.answer("🛠 <b>Admin panel</b>\n━━━━━━━━━━━━━━\nBo'limni tanlang 👇", reply_markup=admin_kb())
 
 
 @r_menu.message(F.text == A_ANIME, IsAdmin())
@@ -1451,7 +1457,7 @@ async def a_stick(m: Message, state: FSMContext):
 async def a_cast(m: Message, state: FSMContext):
     await state.clear()
     await state.set_state(Cast.msg)
-    await m.answer("📨 Barcha foydalanuvchilarga yuboriladigan xabarni yuboring (matn/rasm/video):",
+    await m.answer("📨 Yuboriladigan xabarni yuboring (matn/rasm/video):",
                    reply_markup=cancel_kb())
 
 
@@ -1941,20 +1947,59 @@ async def cb_schdel(c: CallbackQuery):
 
 
 # ───────────────────────── Admin: xabar yuborish ─────────────────────────
-@r_admin.message(Cast.msg)
-async def cast_send(m: Message, state: FSMContext):
-    await state.clear()
-    users = await fetch("SELECT id FROM users")
-    await m.answer(f"⏳ Yuborilmoqda: {len(users)} ta...", reply_markup=admin_kb())
+async def broadcast(send, ids):
     ok = fail = 0
-    for u in users:
+    for chat_id in ids:
         try:
-            await m.copy_to(u["id"])
+            await _retry(lambda: send(chat_id))
             ok += 1
-        except Exception:
+        except Exception as ex:
+            logging.warning("broadcast fail %s: %s", chat_id, ex)
             fail += 1
         await asyncio.sleep(0.05)
-    await m.answer(f"📨 Tugadi. ✅ {ok} • ❌ {fail}")
+    return ok, fail
+
+
+async def user_ids():
+    return [r["id"] for r in await fetch("SELECT id FROM users")]
+
+
+async def post_channel_ids():
+    return [r["chat_id"] for r in await fetch("SELECT chat_id FROM channels WHERE kind='post'")]
+
+
+@r_admin.message(Cast.msg)
+async def cast_choose(m: Message, state: FSMContext):
+    await state.clear()
+    b = InlineKeyboardBuilder()
+    b.button(text="👥 Faqat foydalanuvchilarga", callback_data=f"cast:u:{m.message_id}")
+    b.button(text="📣 Faqat kanalga", callback_data=f"cast:c:{m.message_id}")
+    b.button(text="❌ Bekor qilish", callback_data="cast:x:0")
+    b.adjust(1)
+    await m.answer("📨 Xabar qayerga yuborilsin?", reply_markup=admin_kb())
+    await m.reply("👇 Tanlang:", reply_markup=b.as_markup())
+
+
+async def run_cast(admin_chat, message_id, mode):
+    ids = await user_ids() if mode == "u" else await post_channel_ids()
+    if not ids:
+        return await bot.send_message(admin_chat, "⚠️ Yuborish uchun manzil yo'q.")
+    ok, fail = await broadcast(lambda chat_id: bot.copy_message(chat_id, admin_chat, message_id), ids)
+    name = "👥 Foydalanuvchilar" if mode == "u" else "📣 Kanallar"
+    await bot.send_message(admin_chat, f"📨 <b>Tugadi</b>\n{name}: ✅ {ok} • ❌ {fail}")
+
+
+@r_admin.callback_query(F.data.startswith("cast:"))
+async def cast_send(c: CallbackQuery):
+    _, mode, mid = c.data.split(":")
+    try:
+        await c.message.edit_reply_markup(reply_markup=None)  # ikki marta yuborilmasin
+    except TelegramBadRequest:
+        return await c.answer("Allaqachon tanlangan.")
+    if mode == "x":
+        return await c.answer("Bekor qilindi.")
+    await c.answer("⏳ Yuborilmoqda...")
+    spawn(run_cast(c.message.chat.id, int(mid), mode))
 
 
 # ───────────────────────── Admin: adminlar ─────────────────────────
@@ -2545,8 +2590,8 @@ async def start(m: Message, state: FSMContext):
         b.row(InlineKeyboardButton(text="💎 VIP tariflari", callback_data="vip:buy"))
         await m.answer("💎 <b>VIP majburiy kanallar</b>\nVIP xarid qilish uchun quyidagi kanallarga obuna bo'ling:",
                        reply_markup=b.as_markup())
-    await m.answer(f"👋 Salom, <b>{e(m.from_user.first_name)}</b>!\n"
-                   "🎌 Anime botiga xush kelibsiz. Quyidagi menyudan tanlang:",
+    await m.answer(f"✨ Salom, <b>{e(m.from_user.first_name)}</b>!\n━━━━━━━━━━━━━━\n"
+                   "🎌 Anime olamiga xush kelibsiz!\n👇 Kerakli bo'limni tanlang:",
                    reply_markup=main_kb(adm))
     parts = m.text.split(maxsplit=1)
     if len(parts) > 1 and parts[1].startswith("anime_") and parts[1][6:].isdigit():
@@ -2731,6 +2776,212 @@ async def fallback(m: Message):
         await _by_code(m, t)
     else:
         await _search(m, t)
+
+
+# ───────────────────────── Premyera post ─────────────────────────
+class Premiere(StatesGroup):
+    anime = State()
+
+
+async def send_premiere(chat_id, a, markup=None):
+    n = await scalar("SELECT COUNT(*) FROM episodes WHERE anime_id=?", (a["id"],))
+    text = "🌟 <b>P R E M Y E R A</b> 🌟\n\n" + caption(a, n)
+    if markup is None:
+        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+            text="▶️ Hoziroq tomosha qilish",
+            url=f"https://t.me/{await bot_username()}?start=anime_{a['id']}")]])
+    if a["poster"]:
+        try:
+            return await bot.send_photo(chat_id, a["poster"], caption=text, reply_markup=markup)
+        except TelegramRetryAfter:
+            raise
+        except Exception as ex:
+            logging.warning("premiere poster fail %s: %s", chat_id, ex)
+    return await bot.send_message(chat_id, text, reply_markup=markup)
+
+
+@r_menu.message(F.text == A_PREM, IsAdmin())
+async def prem_start(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(Premiere.anime)
+    await m.answer("🌟 Premyera qilinadigan anime kodini yuboring:", reply_markup=cancel_kb())
+
+
+@r_admin.message(Premiere.anime, F.text)
+async def prem_preview(m: Message, state: FSMContext):
+    a = await one("SELECT * FROM anime WHERE id=?", (int(m.text),)) if m.text.isdecimal() else None
+    if not a:
+        return await m.answer("❌ Topilmadi. Anime kodini yuboring:")
+    await state.clear()
+    b = InlineKeyboardBuilder()
+    b.button(text="👥 Foydalanuvchilarga", callback_data=f"prem:u:{a['id']}")
+    b.button(text="📣 Foydalanuvchi + kanal", callback_data=f"prem:a:{a['id']}")
+    b.button(text="❌ Bekor qilish", callback_data="prem:x:0")
+    b.adjust(1)
+    await m.answer("👀 Ko'rib chiqing va qayerga yuborishni tanlang:", reply_markup=admin_posts_kb())
+    await send_premiere(m.chat.id, a, b.as_markup())
+
+
+async def run_premiere(admin_chat, a, with_channels):
+    send = lambda chat_id: send_premiere(chat_id, a)
+    ok, fail = await broadcast(send, await user_ids())
+    text = f"🌟 <b>Premyera yuborildi</b>\n👥 Foydalanuvchilar: ✅ {ok} • ❌ {fail}"
+    if with_channels:
+        ok, fail = await broadcast(send, await post_channel_ids())
+        text += f"\n📣 Kanallar: ✅ {ok} • ❌ {fail}"
+    await bot.send_message(admin_chat, text)
+
+
+@r_admin.callback_query(F.data.startswith("prem:"))
+async def prem_send(c: CallbackQuery):
+    _, mode, aid = c.data.split(":")
+    try:
+        await c.message.edit_reply_markup(reply_markup=None)  # ikki marta yuborilmasin
+    except TelegramBadRequest:
+        return await c.answer("Allaqachon tanlangan.")
+    a = await one("SELECT * FROM anime WHERE id=?", (int(aid),))
+    if mode == "x" or not a:
+        return await c.answer("Bekor qilindi.")
+    await c.answer("⏳ Yuborilmoqda...")
+    spawn(run_premiere(c.message.chat.id, a, mode == "a"))
+
+
+# ───────────────────────── Promo kod ─────────────────────────
+class PromoAdd(StatesGroup):
+    code = State()
+    kind = State()
+    value = State()
+    uses = State()
+
+
+class PromoUse(StatesGroup):
+    code = State()
+
+
+def reward_label(kind, value):
+    return f"💎 {value} oylik VIP" if kind == "vip" else f"💰 {value:,} so'm"
+
+
+async def promo_view():
+    rows = await fetch("SELECT p.*, (SELECT COUNT(*) FROM promo_uses u WHERE u.code=p.code) AS used "
+                       "FROM promos p ORDER BY created DESC LIMIT 20")
+    b = InlineKeyboardBuilder()
+    b.row(InlineKeyboardButton(text="➕ Yangi promo kod", callback_data="prnew"))
+    lines = []
+    for r in rows:
+        mark = "🟢" if r["used"] < r["max_uses"] else "🔴"
+        lines.append(f"{mark} <code>{r['code']}</code> — {reward_label(r['kind'], r['value'])} • {r['used']}/{r['max_uses']}")
+        b.row(InlineKeyboardButton(text=f"🗑 {r['code']}", callback_data=f"prdel:{r['code']}"))
+    return "🎁 <b>Promo kodlar</b>\n━━━━━━━━━━━━━━\n" + ("\n".join(lines) or "Hozircha yo'q."), b.as_markup()
+
+
+@r_menu.message(F.text == A_PROMO, IsAdmin())
+async def promo_menu(m: Message, state: FSMContext):
+    await state.clear()
+    t, kb = await promo_view()
+    await m.answer(t, reply_markup=kb)
+
+
+@r_admin.callback_query(F.data == "prnew")
+async def promo_new(c: CallbackQuery, state: FSMContext):
+    await c.answer()
+    await state.set_state(PromoAdd.code)
+    await c.message.answer("✍️ Yangi kodni yozing (3–32 ta harf yoki raqam, masalan <code>ANIME2027</code>):",
+                           reply_markup=cancel_kb())
+
+
+@r_admin.message(PromoAdd.code, F.text)
+async def promo_code(m: Message, state: FSMContext):
+    code = m.text.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_-]{3,32}", code):
+        return await m.answer("Faqat lotin harflari, raqam, _ va - (3–32 ta):")
+    if await one("SELECT 1 FROM promos WHERE code=?", (code,)):
+        return await m.answer("Bu kod mavjud, boshqasini yozing:")
+    await state.update_data(code=code)
+    await state.set_state(PromoAdd.kind)
+    b = InlineKeyboardBuilder()
+    b.button(text="💎 VIP (oy)", callback_data="prkind:vip")
+    b.button(text="💰 Balans (so'm)", callback_data="prkind:wallet")
+    await m.answer("🎁 Sovg'a turini tanlang:", reply_markup=b.as_markup())
+
+
+@r_admin.callback_query(PromoAdd.kind, F.data.startswith("prkind:"))
+async def promo_kind(c: CallbackQuery, state: FSMContext):
+    kind = c.data.split(":")[1]
+    await c.answer()
+    await state.update_data(kind=kind)
+    await state.set_state(PromoAdd.value)
+    await c.message.answer("Necha oylik VIP?" if kind == "vip" else "Necha so'm?")
+
+
+@r_admin.message(PromoAdd.value, F.text)
+async def promo_value(m: Message, state: FSMContext):
+    raw = m.text.replace(" ", "")
+    data = await state.get_data()
+    limit = 120 if data["kind"] == "vip" else 100_000_000
+    if not raw.isdecimal() or not 0 < int(raw) <= limit:
+        return await m.answer(f"1 dan {limit:,} gacha son yuboring:")
+    await state.update_data(value=int(raw))
+    await state.set_state(PromoAdd.uses)
+    await m.answer("👥 Necha kishi ishlata oladi?")
+
+
+@r_admin.message(PromoAdd.uses, F.text)
+async def promo_uses(m: Message, state: FSMContext):
+    raw = m.text.replace(" ", "")
+    if not raw.isdecimal() or not 0 < int(raw) <= 1_000_000:
+        return await m.answer("1 dan 1 000 000 gacha son yuboring:")
+    d = await state.get_data()
+    await run("INSERT OR IGNORE INTO promos VALUES(?,?,?,?,?)",
+              (d["code"], d["kind"], d["value"], int(raw), time.time()))
+    await state.clear()
+    await m.answer(f"✅ <b>Promo kod tayyor</b>\n━━━━━━━━━━━━━━\n🎟 <code>{d['code']}</code>\n"
+                   f"🎁 {reward_label(d['kind'], d['value'])}\n👥 Limit: {int(raw)} kishi", reply_markup=admin_kb())
+
+
+@r_admin.callback_query(F.data.startswith("prdel:"))
+async def promo_del(c: CallbackQuery):
+    code = c.data.split(":", 1)[1]
+    await run("DELETE FROM promo_uses WHERE code=?", (code,))
+    await run("DELETE FROM promos WHERE code=?", (code,))
+    await c.answer("O'chirildi")
+    t, kb = await promo_view()
+    await c.message.edit_text(t, reply_markup=kb)
+
+
+@r_menu.message(F.text == B_PROMO)
+async def promo_ask(m: Message, state: FSMContext):
+    await state.clear()
+    await state.set_state(PromoUse.code)
+    await m.answer("🎁 <b>Promo kod</b>\n━━━━━━━━━━━━━━\nKodingizni yuboring 👇")
+
+
+@r_user.message(PromoUse.code, F.text)
+async def promo_redeem(m: Message, state: FSMContext):
+    code, uid = m.text.strip().upper(), m.from_user.id
+    p = await one("SELECT * FROM promos WHERE code=?", (code,))
+    await state.clear()
+    if not p:
+        return await m.answer("❌ Bunday promo kod yo'q. Qayta urinish uchun «🎁 Promo kod» ni bosing.")
+    # Limit va takroriy ishlatish bitta so'rovda tekshiriladi
+    cur = await db.execute(
+        "INSERT OR IGNORE INTO promo_uses(code,user_id) SELECT code,? FROM promos WHERE code=? "
+        "AND (SELECT COUNT(*) FROM promo_uses WHERE code=?) < max_uses", (uid, code, code))
+    if cur.rowcount != 1:
+        used = await one("SELECT 1 FROM promo_uses WHERE code=? AND user_id=?", (code, uid))
+        return await m.answer("⚠️ Siz bu kodni ishlatgansiz." if used else "😔 Bu kodning limiti tugagan.")
+    if p["kind"] == "vip":
+        now = time.time()
+        await db.execute(
+            "INSERT INTO vip_members(user_id,expires_at) VALUES(?,?) ON CONFLICT(user_id) "
+            "DO UPDATE SET expires_at=MAX(vip_members.expires_at,?)+?",
+            (uid, now + p["value"] * 30 * 86400, now, p["value"] * 30 * 86400))
+    else:
+        await db.execute(
+            "INSERT INTO wallets(user_id,balance) VALUES(?,?) "
+            "ON CONFLICT(user_id) DO UPDATE SET balance=balance+excluded.balance", (uid, p["value"]))
+    await db.commit()
+    await m.answer(f"🎉 <b>Tabriklaymiz!</b>\nSizga {reward_label(p['kind'], p['value'])} berildi.")
 
 
 # ───────────────────────── Ishga tushirish (Render) ─────────────────────────
